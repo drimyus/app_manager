@@ -1,0 +1,16 @@
+{
+  "version": "1.0",
+  "applications": [
+    {
+      "name": "app_name",
+      "script_path": "dir",
+      "venv_path": "dir",
+      "working_dir": "",
+      "args": "",
+      "env_vars": {
+
+      },
+      "auto_restart": false
+    }
+  ]
+}

@@ -179,10 +179,10 @@ class MainWindow:
         
         self.app_tree.configure(yscrollcommand=v_scrollbar.set, xscrollcommand=h_scrollbar.set)
         
-        # Pack widgets
-        self.app_tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        # Pack widgets in correct order
         v_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
         h_scrollbar.pack(side=tk.BOTTOM, fill=tk.X)
+        self.app_tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         
         # Bind selection event
         self.app_tree.bind("<<TreeviewSelect>>", self._on_app_selection)

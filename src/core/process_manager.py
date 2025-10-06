@@ -110,34 +110,50 @@ class ProcessManager:
     
     def _read_process_output(self, app_name: str, process_info: ProcessInfo) -> None:
         """
-        Read output from a process.
+        Read output from a process using non-blocking approach.
         
         Args:
             app_name: Name of the application
             process_info: Process information object
         """
         try:
-            # Read stdout
-            if process_info.process.stdout:
-                while True:
-                    line = process_info.process.stdout.readline()
-                    if not line:
-                        break
-                    line = line.decode('utf-8', errors='replace').rstrip()
-                    if line:
-                        process_info.add_output_line(line, False)
-                        self._notify_output_callbacks(app_name, line, False)
+            import select
+            import fcntl
+            import os
             
-            # Read stderr
+            # Set stdout and stderr to non-blocking
+            if process_info.process.stdout:
+                fd = process_info.process.stdout.fileno()
+                fl = fcntl.fcntl(fd, fcntl.F_GETFL)
+                fcntl.fcntl(fd, fcntl.F_SETFL, fl | os.O_NONBLOCK)
+                
+                try:
+                    data = process_info.process.stdout.read()
+                    if data:
+                        lines = data.decode('utf-8', errors='replace').splitlines()
+                        for line in lines:
+                            if line.strip():
+                                process_info.add_output_line(line, False)
+                                self._notify_output_callbacks(app_name, line, False)
+                except (BlockingIOError, IOError):
+                    pass  # No data available
+            
+            # Set stderr to non-blocking
             if process_info.process.stderr:
-                while True:
-                    line = process_info.process.stderr.readline()
-                    if not line:
-                        break
-                    line = line.decode('utf-8', errors='replace').rstrip()
-                    if line:
-                        process_info.add_output_line(line, True)
-                        self._notify_output_callbacks(app_name, line, True)
+                fd = process_info.process.stderr.fileno()
+                fl = fcntl.fcntl(fd, fcntl.F_GETFL)
+                fcntl.fcntl(fd, fcntl.F_SETFL, fl | os.O_NONBLOCK)
+                
+                try:
+                    data = process_info.process.stderr.read()
+                    if data:
+                        lines = data.decode('utf-8', errors='replace').splitlines()
+                        for line in lines:
+                            if line.strip():
+                                process_info.add_output_line(line, True)
+                                self._notify_output_callbacks(app_name, line, True)
+                except (BlockingIOError, IOError):
+                    pass  # No data available
         
         except Exception as e:
             print(f"Error reading output for {app_name}: {e}")
@@ -150,19 +166,37 @@ class ProcessManager:
             app_name: Name of the application
             process_info: Process information object
         """
-        exit_code = process_info.process.poll()
-        termination_msg = f"Process {app_name} terminated with exit code {exit_code}"
-        process_info.add_output_line(termination_msg, exit_code != 0)
-        self._notify_output_callbacks(app_name, termination_msg, exit_code != 0)
-        
-        # Handle auto-restart
-        if process_info.config.auto_restart and exit_code != 0:
-            print(f"Auto-restarting {app_name}...")
-            time.sleep(2)  # Wait before restarting
-            self.start_app(process_info.config)
-        else:
-            # Remove from active processes
-            del self.processes[app_name]
+        try:
+            # Read any remaining output before handling termination
+            self._read_process_output(app_name, process_info)
+            
+            exit_code = process_info.process.poll()
+            termination_msg = f"Process {app_name} terminated with exit code {exit_code}"
+            process_info.add_output_line(termination_msg, exit_code != 0)
+            self._notify_output_callbacks(app_name, termination_msg, exit_code != 0)
+            
+            print(f"Process {app_name} terminated with exit code {exit_code}")
+            
+            # Handle auto-restart
+            if process_info.config.auto_restart and exit_code != 0:
+                print(f"Auto-restarting {app_name}...")
+                # Don't remove from processes yet, will be replaced by restart
+                time.sleep(2)  # Wait before restarting
+                success = self.start_app(process_info.config)
+                if not success:
+                    print(f"Failed to auto-restart {app_name}")
+                    # Remove from active processes if restart failed
+                    if app_name in self.processes:
+                        del self.processes[app_name]
+            else:
+                # Remove from active processes
+                if app_name in self.processes:
+                    del self.processes[app_name]
+        except Exception as e:
+            print(f"Error handling termination for {app_name}: {e}")
+            # Ensure cleanup
+            if app_name in self.processes:
+                del self.processes[app_name]
     
     def _notify_output_callbacks(self, app_name: str, line: str, is_error: bool) -> None:
         """
@@ -192,9 +226,11 @@ class ProcessManager:
         """
         if config.name in self.processes:
             if self.processes[config.name].is_running():
+                print(f"Application {config.name} is already running")
                 return False  # Already running
             else:
                 # Remove dead process
+                print(f"Removing dead process for {config.name}")
                 del self.processes[config.name]
         
         try:
@@ -210,32 +246,55 @@ class ProcessManager:
             if config.args:
                 cmd.extend(config.args.split())
             
+            print(f"Starting {config.name} with command: {' '.join(cmd)}")
+            
             # Prepare environment
             env = os.environ.copy()
             env.update(config.env_vars)
             
             # Set working directory
             working_dir = config.working_dir if config.working_dir else os.path.dirname(config.script_path)
+            print(f"Working directory for {config.name}: {working_dir}")
+            
+            # Validate paths before starting
+            if not os.path.exists(config.script_path):
+                raise FileNotFoundError(f"Script not found: {config.script_path}")
+            if not os.path.exists(working_dir):
+                raise FileNotFoundError(f"Working directory not found: {working_dir}")
             
             # Start the process
             process = subprocess.Popen(
                 cmd,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
+                stdin=subprocess.PIPE,
                 env=env,
                 cwd=working_dir,
-                bufsize=1,
-                universal_newlines=False
+                bufsize=0,  # Unbuffered
+                universal_newlines=False,
+                preexec_fn=os.setsid  # Create new process group
             )
             
             # Store process information
             process_info = ProcessInfo(process, config)
             self.processes[config.name] = process_info
             
+            print(f"Successfully started {config.name} with PID {process.pid}")
+            
+            # Add initial startup message
+            startup_msg = f"Application {config.name} started with PID {process.pid}"
+            process_info.add_output_line(startup_msg, False)
+            self._notify_output_callbacks(config.name, startup_msg, False)
+            
             return True
         
         except Exception as e:
-            print(f"Error starting {config.name}: {e}")
+            error_msg = f"Error starting {config.name}: {e}"
+            print(error_msg)
+            # If we have a process info, add error to its output
+            if config.name in self.processes:
+                self.processes[config.name].add_output_line(error_msg, True)
+                self._notify_output_callbacks(config.name, error_msg, True)
             return False
     
     def stop_app(self, app_name: str, force: bool = False) -> bool:

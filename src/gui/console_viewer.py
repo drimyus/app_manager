@@ -232,14 +232,20 @@ class ConsoleViewer:
                         new_lines = output_lines[last_line_count:]
                         
                         # Schedule GUI update in main thread
-                        self.window.after(0, self._add_new_lines, new_lines)
+                        if self.window:
+                            self.window.after(0, self._add_new_lines, new_lines)
+                        last_line_count = current_line_count
+                    elif current_line_count < last_line_count:
+                        # Output was cleared or reset, refresh everything
+                        if self.window:
+                            self.window.after(0, self._refresh_output)
                         last_line_count = current_line_count
                 
-                time.sleep(1)  # Update every second
+                time.sleep(0.5)  # Update every 0.5 seconds for better responsiveness
             
             except Exception as e:
                 print(f"Error in console update loop: {e}")
-                break
+                time.sleep(1)  # Wait before retrying
     
     def _add_new_lines(self, new_lines: List[str]) -> None:
         """

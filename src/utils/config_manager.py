@@ -39,14 +39,36 @@ class ConfigManager:
             List of AppConfig objects
         """
         if not os.path.exists(self.config_file):
-            return []
+            # Create default config file with one example app
+            default_cfgs = [AppConfig.create_default(name="Example App")]
+            self.save_configs(default_cfgs)
+            return default_cfgs
         
         try:
             with open(self.config_file, 'r', encoding='utf-8') as f:
-                data = json.load(f)
+                content = f.read().strip()
+                if not content:
+                    raise json.JSONDecodeError("empty", doc="", pos=0)
+                # Try parse JSON
+                data = json.loads(content)
             
+            # Support legacy formats: either {"applications": [...]} or just a list [...]
+            apps_payload = []
+            if isinstance(data, dict) and 'applications' in data:
+                apps_payload = data.get('applications', [])
+            elif isinstance(data, list):
+                apps_payload = data
+            else:
+                apps_payload = []
+
+            # If no applications, initialize defaults
+            if not apps_payload:
+                default_cfgs = [AppConfig.create_default(name="Example App")]
+                self.save_configs(default_cfgs)
+                return default_cfgs
+
             configs = []
-            for app_data in data.get('applications', []):
+            for app_data in apps_payload:
                 try:
                     config = AppConfig.from_dict(app_data)
                     if config.validate():
@@ -58,7 +80,10 @@ class ConfigManager:
         
         except Exception as e:
             print(f"Error loading configurations: {e}")
-            return []
+            # Create default on parse error
+            default_cfgs = [AppConfig.create_default(name="Example App")]
+            self.save_configs(default_cfgs)
+            return default_cfgs
     
     def save_configs(self, configs: List[AppConfig]) -> bool:
         """
@@ -74,7 +99,7 @@ class ConfigManager:
             self._ensure_config_dir()
             
             data = {
-                'version': '1.0',
+                'version': '2.0',
                 'applications': [config.to_dict() for config in configs]
             }
             

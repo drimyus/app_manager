@@ -194,10 +194,12 @@ class AppManager:
         config = self.get_app_config(name)
         
         if config:
+            # Resolve active venv path (supports both legacy and new model)
+            active_venv_path = getattr(config, "get_active_venv_path", lambda: config.venv_path)()
             status.update({
                 'config_valid': self._validate_paths(config),
                 'script_exists': os.path.exists(config.script_path),
-                'venv_exists': os.path.exists(config.venv_path),
+                'venv_exists': os.path.exists(active_venv_path),
                 'auto_restart': config.auto_restart
             })
         else:
@@ -299,16 +301,17 @@ class AppManager:
             print(f"Script path does not exist: {config.script_path}")
             return False
         
-        if not os.path.exists(config.venv_path):
-            print(f"Virtual environment path does not exist: {config.venv_path}")
+        active_venv_path = getattr(config, "get_active_venv_path", lambda: config.venv_path)()
+        if not os.path.exists(active_venv_path):
+            print(f"Virtual environment path does not exist: {active_venv_path}")
             return False
         
         # Check for Python executable in venv
-        python_executable = os.path.join(config.venv_path, 'bin', 'python')
+        python_executable = os.path.join(active_venv_path, 'bin', 'python')
         if not os.path.exists(python_executable):
-            python_executable = os.path.join(config.venv_path, 'Scripts', 'python.exe')
+            python_executable = os.path.join(active_venv_path, 'Scripts', 'python.exe')
             if not os.path.exists(python_executable):
-                print(f"Python executable not found in venv: {config.venv_path}")
+                print(f"Python executable not found in venv: {active_venv_path}")
                 return False
         
         return True

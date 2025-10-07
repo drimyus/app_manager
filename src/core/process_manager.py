@@ -234,13 +234,14 @@ class ProcessManager:
                 del self.processes[config.name]
         
         try:
-            # Prepare the command
-            python_executable = os.path.join(config.venv_path, 'bin', 'python')
+            # Prepare the command using active venv
+            active_venv_path = getattr(config, "get_active_venv_path", lambda: config.venv_path)()
+            python_executable = os.path.join(active_venv_path, 'bin', 'python')
             if not os.path.exists(python_executable):
                 # Try Windows path
-                python_executable = os.path.join(config.venv_path, 'Scripts', 'python.exe')
+                python_executable = os.path.join(active_venv_path, 'Scripts', 'python.exe')
                 if not os.path.exists(python_executable):
-                    raise FileNotFoundError(f"Python executable not found in venv: {config.venv_path}")
+                    raise FileNotFoundError(f"Python executable not found in venv: {active_venv_path}")
             
             cmd = [python_executable, config.script_path]
             if config.args:
@@ -248,9 +249,10 @@ class ProcessManager:
             
             print(f"Starting {config.name} with command: {' '.join(cmd)}")
             
-            # Prepare environment
+            # Prepare environment: merge global + active set if available
             env = os.environ.copy()
-            env.update(config.env_vars)
+            effective_env = getattr(config, "get_effective_env_vars", lambda: config.env_vars)()
+            env.update(effective_env)
             
             # Set working directory
             working_dir = config.working_dir if config.working_dir else os.path.dirname(config.script_path)

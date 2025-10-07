@@ -40,7 +40,7 @@ class MainWindow:
     def _setup_window(self) -> None:
         """Setup the main window properties."""
         self.root.title("Python Application Manager")
-        self.root.geometry("900x600")
+        self.root.geometry("1000x600")
         self.root.minsize(800, 500)
         
         # Configure window closing
@@ -254,6 +254,9 @@ class MainWindow:
             pid = ""
             uptime = ""
         
+        # Resolve display venv path (active venv if supported)
+        venv_display = getattr(config, "get_active_venv_path", lambda: config.venv_path)()
+
         # Add to tree
         self.app_tree.insert("", "end", values=(
             config.name,
@@ -261,7 +264,7 @@ class MainWindow:
             pid,
             uptime,
             config.script_path,
-            config.venv_path
+            venv_display
         ))
     
     def _format_uptime(self, uptime_seconds: float) -> str:

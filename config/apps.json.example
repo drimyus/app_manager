@@ -1,16 +1,37 @@
 {
-  "version": "1.0",
+  "version": "2.0",
   "applications": [
     {
-      "name": "app_name",
-      "script_path": "dir",
-      "venv_path": "dir",
+      "name": "",
+      "script_path": "",
+      "venv_path": "",
+      "env_vars": {
+      },
+      "venv_configs": [
+        {
+          "name": "venv10",
+          "path": "",
+          "is_active": true
+        }
+      ],
+      "global_env_vars": {
+      },
+      "env_var_sets": [
+        {
+          "name": "Default",
+          "variables": {
+          },
+          "is_active": false
+        },
+        {
+          "name": "0",
+          "variables": {},
+          "is_active": true
+        }
+      ],
       "working_dir": "",
       "args": "",
-      "env_vars": {
-
-      },
       "auto_restart": false
     }
-  ]
+    ]
 }
